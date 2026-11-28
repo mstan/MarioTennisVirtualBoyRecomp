@@ -16,6 +16,12 @@ import sys
 import time
 from validation_package import install_args
 
+if '--authorized-window-input' not in sys.argv:
+    raise SystemExit('Explicit owner authorization required: --authorized-window-input')
+sys.argv.remove('--authorized-window-input')
+framework = Path(__file__).resolve().parents[1] / 'vbrecomp'
+sys.path.insert(0, str(framework / 'tools'))
+from test_session import TestSession
 exe, rom, package, output = [Path(p).resolve() for p in sys.argv[1:]]
 output.mkdir(parents=True, exist_ok=True)
 config = output / "settings.cfg"
@@ -30,7 +36,8 @@ args = [str(exe), "--launcher", "--paused", "--port", "4492", "--rom", str(rom),
         "--config", str(config), "--mods-dir", str(output / "mods")]
 args += install_args(output/'mods',package)
 args += ["--enable-mod", "marios-tennis.full-color:full-color"]
-process = subprocess.Popen(args, cwd=output, env=env, creationflags=subprocess.CREATE_NO_WINDOW)
+session = TestSession(args, output, 4492, env)
+process = session.process
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
 user32.IsWindowVisible.argtypes = [wintypes.HWND]
@@ -39,17 +46,9 @@ callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM
 
 
 def call(cmd, **values):
-    with socket.create_connection(("127.0.0.1", 4492), timeout=5) as sock:
-        sock.sendall((json.dumps(dict(cmd=cmd, **values))+"\n").encode())
-        data = b""
-        while not data.endswith(b"\n"):
-            chunk = sock.recv(1048576)
-            if not chunk:
-                raise RuntimeError("Debugger disconnected")
-            data += chunk
-    reply = json.loads(data)
-    assert reply.get("ok"), reply
-    return reply
+    # Preserve historical assertion comparisons that did not include request IDs.
+    reply = session.client.command(cmd, **values)
+    return {key: value for key, value in reply.items() if key != 'id'}
 
 
 def key(vk, scan, down=True, extended=False):
@@ -68,26 +67,12 @@ def tap(vk, scan, extended=False):
 def advance(frames, button=None):
     if button:
         key(*button)
-    target = call("run_frames", frames=frames)["target"]
-    deadline = time.monotonic()+30
-    while call("get_registers")["frame"] < target:
-        if time.monotonic() > deadline:
-            raise RuntimeError("Guest frame timeout")
-        time.sleep(.01)
+    session.client.run_frames(frames)
     if button:
         key(*button, down=False)
 
 
 try:
-    deadline = time.monotonic()+30
-    while True:
-        assert process.poll() is None, f"Runtime exited: {process.returncode}"
-        try:
-            call("get_registers")
-            break
-        except OSError:
-            assert time.monotonic() < deadline, "Launcher did not launch"
-            time.sleep(.1)
     assert "key8 6\n" in config.read_text(), "Launcher rebind was not returned and saved"
     windows = []
 
@@ -147,8 +132,4 @@ try:
         rom_sha256=hashlib.sha256(rom.read_bytes()).hexdigest()),indent=2))
     print("PASS: launcher rebind, saved settings, native input, menu pause, reversible live mod toggle")
 finally:
-    if process.poll() is None:
-        try:
-            call("quit"); process.wait(timeout=10)
-        except (OSError, subprocess.TimeoutExpired):
-            process.terminate(); process.wait(timeout=10)
+    session.close()

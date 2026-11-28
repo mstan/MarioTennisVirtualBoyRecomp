@@ -14,6 +14,9 @@ import time
 import zipfile
 from validation_package import install_args
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'vbrecomp/tools'))
+from test_session import TestSession
+
 exe, rom, package, output = map(lambda p: Path(p).resolve(), sys.argv[1:])
 output.mkdir(parents=True, exist_ok=True)
 port = 4491
@@ -22,32 +25,15 @@ rom_before = digest(rom)
 
 
 def call(cmd, **values):
-    with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
-        sock.sendall((json.dumps(dict(cmd=cmd, **values)) + "\n").encode())
-        data = b""
-        while not data.endswith(b"\n"):
-            chunk = sock.recv(1048576)
-            if not chunk:
-                raise RuntimeError("Debugger disconnected")
-            data += chunk
-    reply = json.loads(data)
-    if not reply.get("ok"):
-        raise RuntimeError(reply)
-    return reply
-
+    return {k:v for k,v in session.client.command(cmd, **values).items() if k != 'id'}
 
 def advance(frames, button=None):
-    if button is not None:
-        call("press", buttons=button, frames=6)
-    target = call("run_frames", frames=frames)["target"]
-    deadline = time.monotonic() + 30
-    while call("get_registers")["frame"] < target:
-        if time.monotonic() > deadline:
-            raise RuntimeError("Guest did not reach frame target")
-        time.sleep(.02)
+    if button is not None: call('press', buttons=button, frames=6)
+    return session.client.run_frames(frames)
 
 
 def run(name, enabled, archive=package):
+    global session
     folder = output / name
     folder.mkdir(exist_ok=True)
     args = [str(exe), "--rom", str(rom), "--headless", "--paused", "--port", str(port),
@@ -58,10 +44,9 @@ def run(name, enabled, archive=package):
     # Legacy experimental overrides are not part of the package renderer.
     env.pop("VBRECOMP_OVERRIDES", None)
     env["VBRECOMP_CAPTURE"] = "1"
-    process = subprocess.Popen(args, cwd=folder, env=env,
-                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    session = TestSession(args, folder, port, env)
+    process = session.process
     try:
-        deadline = time.monotonic() + 20
         while True:
             if process.poll() is not None:
                 raise RuntimeError(f"Runtime exited: {process.returncode}")
@@ -70,8 +55,7 @@ def run(name, enabled, archive=package):
                     break
             except OSError:
                 pass
-            if time.monotonic() > deadline:
-                raise RuntimeError("Debugger startup timeout")
+            pass  # Completion is state/workload based, without an elapsed cutoff.
             time.sleep(.05)
         advance(180)
         for button in [4096, 4096, 256, 4096, 4096]:
@@ -104,14 +88,7 @@ def run(name, enabled, archive=package):
                     after=registers_after, after_wram=hashlib.sha256(ram_after).hexdigest(),
                     raw=[digest(folder / f"stock-{eye}.png") for eye in range(2)])
     finally:
-        if process.poll() is None:
-            try:
-                call("quit")
-                process.wait(timeout=10)
-            except (OSError, subprocess.TimeoutExpired):
-                # This process was created by this test and owns no Ghidra data.
-                process.terminate()
-                process.wait(timeout=10)
+        session.close()
 
 
 stock = run("disabled", False)

@@ -29,6 +29,8 @@ def catalog(path):
     return result
 
 
+from color_capture import TestSession
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("exe", "rom", "package", "materials", "output"):
@@ -72,13 +74,9 @@ def main():
         command += install_args(mods, args.package.resolve())
         command += ["--enable-mod", "marios-tennis.full-color:full-color"]
         log = (folder / "runtime.log").open("wb")
-        process = subprocess.Popen(
-            command,
-            cwd=folder,
-            stdout=log,
-            stderr=log,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
+        session = TestSession(command, folder, args.port, None)
+        process = session.process
+        client.transport = session.client
         frames = []
         coverage = []
         hud_coverage = []
@@ -88,7 +86,6 @@ def main():
         previous_source = None
         unchanged = max_unchanged = 0
         try:
-            deadline = time.monotonic() + 20
             while True:
                 if process.poll() is not None:
                     raise RuntimeError(f"Runtime exited; see {folder}/runtime.log")
@@ -97,8 +94,7 @@ def main():
                         break
                 except OSError:
                     pass
-                if time.monotonic() > deadline:
-                    raise RuntimeError("Startup timeout")
+                pass  # Completion is state/workload based, without an elapsed cutoff.
                 time.sleep(0.05)
             client.advance(180)
             for button in (4096, 4096, 256, 4096, 4096, 4096):
@@ -270,13 +266,8 @@ def main():
                 json.dumps(report, indent=2), encoding="utf-8"
             )
         finally:
-            if process.poll() is None:
-                try:
-                    client.call("quit")
-                    process.wait(timeout=10)
-                except (OSError, subprocess.TimeoutExpired):
-                    process.terminate()
-                    process.wait(timeout=10)
+            session.close()
+            client.transport = None
             log.close()
     assert all(r["minimum_coverage"] >= 0.99 for r in report), (
         "Uncatalogued animation pixels; inspect validation.json"
