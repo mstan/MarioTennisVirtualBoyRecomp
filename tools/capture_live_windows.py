@@ -17,6 +17,8 @@ from color_capture import Client
 from validation_package import install_args
 
 
+from color_capture import TestSession
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("exe", "rom", "package", "output"):
@@ -27,7 +29,9 @@ def main():
     parser.add_argument("--opponent", type=int, choices=range(7), default=1)
     parser.add_argument("--port", type=int, default=4498)
     parser.add_argument("--check", action="store_true")
+    parser.add_argument('--authorized-window-input', action='store_true')
     args = parser.parse_args()
+    if not args.authorized_window_input:parser.error('Explicit owner window-input authorization required')
     if args.character == args.opponent:
         parser.error("Choose two different characters")
     output = args.output.resolve()
@@ -84,14 +88,9 @@ def main():
     }
     window = None
     with (output / "runtime.log").open("wb") as log:
-        process = subprocess.Popen(
-            command,
-            cwd=output,
-            env=env,
-            stdout=log,
-            stderr=log,
-            creationflags=subprocess.CREATE_NO_WINDOW,
-        )
+        session = TestSession(command, output, args.port, env)
+        process = session.process
+        client.transport = session.client
 
         def key(button, down):
             vk, scan, extended = mapping[button]
@@ -110,7 +109,6 @@ def main():
             client.advance(frames - 12)
 
         try:
-            deadline = time.monotonic() + 30
             # SDL may recreate its initial HWND while choosing an OpenGL
             # renderer. A serviced TCP command means startup has finished.
             while True:
@@ -118,7 +116,7 @@ def main():
                     client.call("get_registers")
                     break
                 except OSError:
-                    if process.poll() is not None or time.monotonic() > deadline:
+                    if process.poll() is not None:
                         raise
                     time.sleep(0.05)
             while window is None:
@@ -139,7 +137,7 @@ def main():
                     window = windows[0]
                     user32.ShowWindow(window, 0)
                     break
-                if process.poll() is not None or time.monotonic() > deadline:
+                if process.poll() is not None:
                     raise RuntimeError("Game window did not start; inspect runtime.log")
                 time.sleep(0.05)
             key(65536, True)  # Turbo, confined to the hidden test window.
@@ -196,15 +194,8 @@ def main():
                         key(button, False)
                     except OSError:
                         pass
-                try:
-                    client.call("quit")
-                except OSError:
-                    process.terminate()
-                try:
-                    process.wait(timeout=15)
-                except subprocess.TimeoutExpired:
-                    process.terminate()
-                    process.wait(timeout=10)
+            session.close()
+            client.transport = None
     summary = json.loads((poses / "capture-summary.json").read_text())
     print(summary, flush=True)
     assert not summary["failed"] and not summary["limit_reached"], summary

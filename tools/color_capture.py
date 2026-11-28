@@ -14,34 +14,33 @@ import subprocess
 import time
 from PIL import Image, ImageDraw
 
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'vbrecomp/tools'))
+from debug_client import DebugClient
+from test_session import TestSession
+
 
 class Client:
     def __init__(self, port):
         self.port = port
 
     def call(self, cmd, **values):
-        with socket.create_connection(("127.0.0.1", self.port), 10) as sock:
-            sock.sendall((json.dumps(dict(cmd=cmd, **values)) + "\n").encode())
-            data = b""
-            while not data.endswith(b"\n"):
-                chunk = sock.recv(1048576)
-                if not chunk:
-                    raise RuntimeError("Debugger disconnected")
-                data += chunk
-        reply = json.loads(data)
-        if not reply.get("ok"):
-            raise RuntimeError(reply)
-        return reply
+        transport = getattr(self, 'transport', None)
+        if transport is not None:
+            reply = transport.command(cmd, **values)
+        else:
+            with DebugClient(self.port) as connection:
+                reply = connection.command(cmd, **values)
+        return {k:v for k,v in reply.items() if k != 'id'}
 
     def advance(self, frames, button=None):
         if button is not None:
-            self.call("press", buttons=button, frames=6)
-        target = self.call("run_frames", frames=frames)["target"]
-        deadline = time.monotonic() + 30
-        while self.call("get_registers")["frame"] < target:
-            if time.monotonic() > deadline:
-                raise RuntimeError("frame timeout")
-            time.sleep(0.002)
+            self.call('press', buttons=button, frames=6)
+        transport = getattr(self, 'transport', None)
+        if transport is not None:
+            return transport.run_frames(frames)
+        with DebugClient(self.port) as connection:
+            return connection.run_frames(frames)
 
     def read(self, address, size):
         return b"".join(
@@ -200,8 +199,7 @@ def main():
     frame_cache = set()
     client = Client(args.port)
     for character in map(int, args.characters.split(",")):
-        process = subprocess.Popen(
-            [
+        session = TestSession([
                 str(args.exe.resolve()),
                 "--rom",
                 str(args.rom.resolve()),
@@ -213,10 +211,9 @@ def main():
                 str(output / "settings.cfg"),
                 "--mods-dir",
                 str(output / "mods"),
-            ],
-            cwd=output,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
+            ], output, args.port)
+        process = session.process
+        client.transport = session.client
         try:
             for _ in range(200):
                 if process.poll() is not None:
@@ -298,13 +295,8 @@ def main():
                         path=(output / f"play-{character}-{sample}.src").as_posix(),
                     )
         finally:
-            if process.poll() is None:
-                try:
-                    client.call("quit")
-                    process.wait(timeout=10)
-                except (OSError, subprocess.TimeoutExpired):
-                    process.terminate()
-                    process.wait(timeout=10)
+            session.close()
+            client.transport = None
         sheets(poses)
     print("Captured", len(seen), "unique character/LOD poses", flush=True)
 
