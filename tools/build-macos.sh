@@ -12,12 +12,15 @@
 # Usage:
 #   bash tools/build-macos.sh                  # prod .app + .dmg (default)
 #   bash tools/build-macos.sh --config debug   # debug build (TCP server + rings)
-#   bash tools/build-macos.sh --regen          # regen src/gen first
+#   bash tools/build-macos.sh --rom PATH       # cartridge image to generate from (default roms/marios_tennis.vb)
+#   bash tools/build-macos.sh --skip-regen     # reuse the existing generated/ (development only)
 #   bash tools/build-macos.sh --no-dmg         # .app only
 #   bash tools/build-macos.sh --arch arm64|x86_64|universal   # default: host arch
 #
-# Prereqs (Homebrew): cmake, sdl2, dylibbundler, create-dmg (optional).
+# Prereqs (Homebrew): cmake, sdl2, dylibbundler, create-dmg (optional), python3 (3.11+).
 #   brew install cmake sdl2 dylibbundler create-dmg
+# Generated C is never committed: every build regenerates the ignored
+# generated/ from your own verified cartridge image.
 set -euo pipefail
 
 # ============================ PER-GAME CONFIG ===============================
@@ -26,7 +29,8 @@ CMAKE_TARGET="vb-runtime"
 BINARY_NAME="MarioTennisVirtualBoyRecomp"
 ROM_EXTS="vb"
 EXTRA_ARGS=""
-REGEN_CMD=""
+GAME_MODULE="marios_tennis"   # generated C is never committed; regenerated every build
+REGEN_CMD='(cd "$REPO/vbrecomp" && python3 -u -m recompiler.cli.vbrecomp_codegen --rom "$ROM_PATH" --module "$GAME_MODULE" --out "$REPO/generated" --seeds-toml "$REPO/$GAME_MODULE.toml")'
 PREBUILD_CMD=""
 POSTBUILD_CMD=""
 PROD_CMAKE_FLAGS=( -DVBRECOMP_DEBUG_TOOLS=OFF )
@@ -34,10 +38,11 @@ DEBUG_CMAKE_FLAGS=( -DVBRECOMP_DEBUG_TOOLS=ON )
 BUNDLE_ID="com.mstan.mariostennisrecomp"
 # ============================================================================
 
-CONFIG="prod"; DO_REGEN=0; DO_DMG=1
+CONFIG="prod"; DO_REGEN=1; DO_DMG=1
 ARCH="$(uname -m)"   # arm64 on Apple Silicon, x86_64 on Intel
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$REPO/release-macos"
+ROM_PATH="$REPO/roms/$GAME_MODULE.vb"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -45,6 +50,8 @@ while [ $# -gt 0 ]; do
     --prod) CONFIG="prod"; shift;;
     --debug) CONFIG="debug"; shift;;
     --regen) DO_REGEN=1; shift;;
+    --skip-regen) DO_REGEN=0; shift;;
+    --rom) ROM_PATH="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"; shift 2;;
     --no-dmg) DO_DMG=0; shift;;
     --arch) ARCH="$2"; shift 2;;
     --out) OUT="$2"; shift 2;;
@@ -70,7 +77,19 @@ RAN_PREBUILD=0
 cleanup() { [ "$RAN_PREBUILD" = "1" ] && [ -n "$POSTBUILD_CMD" ] && { echo "[postbuild] $POSTBUILD_CMD"; eval "$POSTBUILD_CMD" || true; }; return 0; }
 trap cleanup EXIT
 
-[ "$DO_REGEN" = "1" ] && [ -n "$REGEN_CMD" ] && { echo "[regen] $REGEN_CMD"; eval "$REGEN_CMD"; }
+if [ "$DO_REGEN" = "1" ] && [ -n "$REGEN_CMD" ]; then
+  [ -f "$ROM_PATH" ] || { echo "ERROR: cartridge image not found: $ROM_PATH (pass --rom PATH)" >&2; exit 1; }
+  python3 - "$ROM_PATH" "$REPO/game-build.json" <<'PY'
+import hashlib, json, sys
+want = json.load(open(sys.argv[2], encoding="utf-8"))["sha256"]
+got = hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()
+sys.exit(0 if got == want else "ERROR: unsupported cartridge revision (sha256 %s)" % got)
+PY
+  echo "[regen] $REGEN_CMD"
+  eval "$REGEN_CMD"
+elif [ ! -f "$REPO/generated/${GAME_MODULE}_dispatch.c" ]; then
+  echo "ERROR: generated/ is empty; drop --skip-regen" >&2; exit 1
+fi
 if [ -n "$PREBUILD_CMD" ]; then echo "[prebuild] $PREBUILD_CMD"; RAN_PREBUILD=1; eval "$PREBUILD_CMD"; fi
 
 echo "[1/4] configure"

@@ -27,9 +27,9 @@ compile_commands.json
 # Vendored upstream sources (cloned locally per BRINGUP.md, not checked in)
 beetle-vb/
 
-# Recompiler output — code only (no ROM bytes), committed so the
-# binary release can be reproduced from source without distributing
-# the cart. Same pattern as nesrecomp game repos.
+# Recompiler output. Generated code is never committed: tools/build.ps1
+# regenerates it from your own cartridge image on every build.
+/generated/
 
 # Ghidra project files (large, regenerable, may include cart bytes)
 ghidra/

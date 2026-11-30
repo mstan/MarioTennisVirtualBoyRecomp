@@ -18,15 +18,18 @@
 # Usage:
 #   bash tools/build-linux.sh                 # prod AppImage (default)
 #   bash tools/build-linux.sh --config debug  # debug build (TCP server + rings)
-#   bash tools/build-linux.sh --regen         # regen src/gen first (tools/regen.sh)
+#   bash tools/build-linux.sh --rom PATH      # cartridge image to generate from (default roms/marios_tennis.vb)
+#   bash tools/build-linux.sh --skip-regen    # reuse the existing generated/ (development only)
 #   bash tools/build-linux.sh --run           # launch the AppImage after building
 #   bash tools/build-linux.sh --no-package    # configure + build only, skip AppImage
 #   bash tools/build-linux.sh --out DIR       # where to drop the .AppImage
 #   bash tools/build-linux.sh --jobs N        # parallel build jobs (default: nproc)
 #
-# Prereqs: cmake, a C/C++ toolchain, libsdl2-dev, libgl1-mesa-dev, and the
-# AppImage tools at ~/recomp-tools/{linuxdeploy,appimagetool}. Regen needs a
-# verified ROM at the repo root (see tools/regen.sh).
+# Prereqs: cmake, a C/C++ toolchain, python3 (3.11+), libsdl2-dev,
+# libgl1-mesa-dev, and the AppImage tools at
+# ~/recomp-tools/{linuxdeploy,appimagetool}. Generated C is never committed:
+# every build regenerates the ignored generated/ from your own verified
+# cartridge image.
 set -euo pipefail
 
 # ============================ PER-GAME CONFIG ===============================
@@ -36,7 +39,8 @@ CMAKE_TARGET="vb-runtime"
 BINARY_NAME="MarioTennisVirtualBoyRecomp"
 ROM_EXTS="vb"                              # AppRun auto-finds *.vb next to the AppImage
 EXTRA_ARGS=""
-REGEN_CMD=""                               # generated C is committed; regen is the P3 codegen (PowerShell)
+GAME_MODULE="marios_tennis"                # generated C is never committed; regenerated every build
+REGEN_CMD='(cd "$REPO/vbrecomp" && python3 -u -m recompiler.cli.vbrecomp_codegen --rom "$ROM_PATH" --module "$GAME_MODULE" --out "$REPO/generated" --seeds-toml "$REPO/$GAME_MODULE.toml")'
 PREBUILD_CMD=""
 POSTBUILD_CMD=""
 # prod/debug -> framework cmake flags. Release strips ALL tooling: VBRECOMP_DEBUG_TOOLS
@@ -46,13 +50,14 @@ DEBUG_CMAKE_FLAGS=( -DVBRECOMP_DEBUG_TOOLS=ON )
 # ============================================================================
 
 CONFIG="prod"
-DO_REGEN=0
+DO_REGEN=1
 DO_RUN=0
 DO_PACKAGE=1
 NOPIN=0
 JOBS="$(nproc 2>/dev/null || echo 4)"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$REPO/release-linux"
+ROM_PATH="$REPO/roms/$GAME_MODULE.vb"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -60,6 +65,8 @@ while [ $# -gt 0 ]; do
     --prod) CONFIG="prod"; shift;;
     --debug) CONFIG="debug"; shift;;
     --regen) DO_REGEN=1; shift;;
+    --skip-regen) DO_REGEN=0; shift;;
+    --rom) ROM_PATH="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"; shift 2;;
     --run) DO_RUN=1; shift;;
     --no-package) DO_PACKAGE=0; shift;;
     --nopin) NOPIN=1; shift;;
@@ -105,8 +112,17 @@ if [ "$NOPIN" = "1" ]; then
 fi
 
 if [ "$DO_REGEN" = "1" ] && [ -n "$REGEN_CMD" ]; then
+  [ -f "$ROM_PATH" ] || { echo "ERROR: cartridge image not found: $ROM_PATH (pass --rom PATH)" >&2; exit 1; }
+  python3 - "$ROM_PATH" "$REPO/game-build.json" <<'PY'
+import hashlib, json, sys
+want = json.load(open(sys.argv[2], encoding="utf-8"))["sha256"]
+got = hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()
+sys.exit(0 if got == want else "ERROR: unsupported cartridge revision (sha256 %s)" % got)
+PY
   echo "[regen] $REGEN_CMD"
   eval "$REGEN_CMD"
+elif [ ! -f "$REPO/generated/${GAME_MODULE}_dispatch.c" ]; then
+  echo "ERROR: generated/ is empty; drop --skip-regen" >&2; exit 1
 fi
 
 if [ -n "$PREBUILD_CMD" ]; then

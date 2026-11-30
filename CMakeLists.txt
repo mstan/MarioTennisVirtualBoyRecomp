@@ -18,10 +18,10 @@ project(MarioTennisVirtualBoyRecomp VERSION 0.2.4 LANGUAGES C CXX)
 #     a separate clone under ./beetle-vb/ (gitignored — vendored at clean
 #     upstream HEAD per the project-wide submodule rule); see
 #     vbrecomp/docs/BRINGUP.md for the one-shot mingw32-make recipe.
-#   - Build the Python recompiler. That's a dev-time step:
-#       python -m recompiler.cli.vbrecomp_codegen --rom roms/marios_tennis.vb
-#       --module marios_tennis --out generated/
-#     The generated/ output then becomes a build input for vb-runtime.
+#   - Run the Python recompiler. tools/build.ps1 (the framework's
+#     tools/build_game.ps1) regenerates the ignored generated/ directory
+#     from your own cartridge image before configuring. Generated code is
+#     never committed.
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
