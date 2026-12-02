@@ -1,17 +1,27 @@
 {
-    "module":  "marios_tennis",
-    "id":  "marios-tennis",
-    "title":  "Mario\u0027s Tennis Recompiled",
-    "executable":  "MarioTennisVirtualBoyRecomp",
-    "sha256":  "5dc5e6b5d5f538f56b3b9727db1c7931d9dfe1bbd0743f698897e0fd90e70101",
-    "crc32":  "0x7CE7460D",
-    "region":  "Japan / USA",
-    "players":  1,
-    "internal_scale":  1,
-    "cover":  "assets/boxart.tga",
-    "netplay":  false,
-    "sources":  [
-                    "src/tennis_color.cpp"
-                ],
-    "ui_option":  "MARIO_TENNIS_UI"
+  "module": "marios_tennis",
+  "id": "marios-tennis",
+  "title": "Mario's Tennis Recompiled",
+  "executable": "MarioTennisVirtualBoyRecomp",
+  "sha256": "5dc5e6b5d5f538f56b3b9727db1c7931d9dfe1bbd0743f698897e0fd90e70101",
+  "crc32": "0x7CE7460D",
+  "region": "Japan / USA",
+  "players": 1,
+  "internal_scale": 4,
+  "cover": "assets/boxart.tga",
+  "netplay": false,
+  "sources": [
+    "src/tennis_color.cpp"
+  ],
+  "tests": [
+    {
+      "name": "tennis-materials",
+      "sources": ["tests/materials_test.cpp"],
+      "args": [
+        "{game}/mods/full-color/materials.bin",
+        "{build}/invalid-materials-test.bin",
+        "{game}/mods/full-color/hud-materials.bin"
+      ]
+    }
+  ]
 }

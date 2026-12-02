@@ -1,5 +1,7 @@
 # Mods, shared UI, and the full-color renderer
 
+Build, packaging and runtime diagnostics live in the shared engine. This document retains title data formats and historical coverage. See the [shared build guide](https://github.com/mstan/vbrecomp/blob/master/docs/TITLE_BUILD.md); input routes remain under `tests/`.
+
 The game now uses recomp-ui for ROM selection, video/audio settings, both native
 D-pads, keyboard/controller bindings, and a versioned mod catalog. Press Escape
 in-game (or the controller Guide button) to pause and open settings. The Mods
@@ -94,20 +96,19 @@ with `--paused --port 4495` and send newline-delimited JSON. `screenshot` takes
 `source_dump` captures the displayed source coordinates, raw texels and hashes.
 See `vbrecomp/docs/MODS.md` for the wire format and deterministic stepping.
 
-The authoring tools require Python 3.11+ and Pillow. A reproducible capture route
-selects each character using native controller input, then moves, serves and
-swings while collecting displayed artwork. Use a private output directory:
+The offline authoring tools require Python 3.11+ and Pillow. Source dumps and
+the development build's missing-pose recorder provide private artwork inputs;
+the recorder is described below. Material IDs and fingerprints are the only
+authored data exported into the mod. Given a private capture corpus and portrait
+annotations, build the material catalog with:
 
 ```powershell
-python tools/color_capture.py build/vbrecomp/runtime/MarioTennisVirtualBoyRecomp.exe roms/marios_tennis.vb private-capture --samples 360
 python tools/color_materials.py private-capture private-capture/portraits.json mods/full-color/materials.bin
 ```
 
-`--opponent 0 --characters 1` captures Mario as the distant opponent. Merge such
-a second corpus with `color_materials.py --extra-capture other-capture`. Inspect
-the emitted color contact sheets, update the authoring rules/material annotations,
-rebuild the package, and validate it in the actual runtime. Captures contain
-decoded owner-ROM artwork and must not be committed or bundled.
+Inspect the generated contact sheets before rebuilding. Captures contain
+decoded cartridge artwork and must not be committed or bundled. The engine's
+single mod packer stages the updated catalog during the next build.
 
 `materials.bin` uses magic `VBMAT002`, a little-endian uint32 tile count, seven
 32x32 portrait material masks, then 72-byte tile records. Each record is
@@ -116,32 +117,14 @@ unflipped material bytes. Bits 0..4 select the material; bits 5..6 select one of
 four shades; bit 7 is reserved. The loader rejects invalid sizes, IDs, shades,
 duplicate keys, truncation and trailing data before replacing an active catalog.
 
-## Validation
+## Historical validation
 
-Run the owner-ROM integration checks against a debug-tools build:
-
-```powershell
-python tools/validate_color.py build/vbrecomp/runtime/MarioTennisVirtualBoyRecomp.exe roms/marios_tennis.vb build/mod-packages/marios-tennis-full-color-0.2.2.vbmod build/color-check
-python tools/validate_ui_windows.py build/vbrecomp/runtime/MarioTennisVirtualBoyRecomp.exe roms/marios_tennis.vb build/mod-packages/marios-tennis-full-color-0.2.2.vbmod build/ui-check
-python tools/validate_materials.py build/vbrecomp/runtime/MarioTennisVirtualBoyRecomp.exe roms/marios_tennis.vb build/mod-packages/marios-tennis-full-color-0.2.2.vbmod mods/full-color/materials.bin build/material-check
-```
-
-The first follows a deterministic boot/service/rally route, compares both raw
-eyes, CPU registers and all 64 KiB WRAM with color disabled/enabled, and checks a
-data-only alternate palette. Presented images differ while the native outputs
-and subsequent game state remain identical. It also verifies the ROM file hash.
-The second drives only its own Windows process: rebinds A to C in the launcher,
-verifies saved settings and actual input-register behavior, checks menu pause,
-and toggles color off/on without advancing or changing the displayed game state.
-Both leave their evidence in the requested output directory.
-
-The material check replays each character's animation route, measures catalog
-coverage in both eyes, verifies that screenshots do not advance the paused guest,
-and saves actual PNG contact sheets and animated GIFs for visual inspection. It
-fails below 99% coverage in any sampled frame. Use fresh output directories when
-changing a package without changing its version; validators reject stale installs.
-CTest includes ROM-free material-file rejection tests, native source/occlusion
-tests, and the package lifecycle/security integration test.
+Earlier finite color checks exercised boot/service/rally input, source material
+coverage, palette changes, input remapping, pause and mod selection persistence.
+The retained results below describe those revisions. Current title material
+tests are declared in `game-build.json`; the shared engine creates their targets
+when a developer explicitly enables `BUILD_TESTING`. Runtime review uses the
+normal launcher with isolated profiles and the selected presentation features.
 
 The 0.2.0 pass was checked with 360 animation samples per character in both eyes:
 all sampled character pixels had material coverage. A separate 360-sample match
@@ -156,7 +139,6 @@ not constitute a new full-game Beetle oracle comparison or physical-gamepad test
 Linux/macOS packaging scripts were updated for the executable name, launcher
 assets, mod archive, notices, and writable profiles; their shell syntax was
 checked on Windows, but native Linux/macOS builds were not run.
-
 
 ### 0.2.1 gameplay follow-up
 
@@ -188,7 +170,6 @@ are both 100% in this route. See `color-round-validation.json` for counts and
 hashes, and `color-round.png` for an actual TCP screenshot. ROM, native images,
 WRAM, CPU registers and subsequent play remain equal in the off/on comparison.
 
-
 ### 0.2.2: transitions, transparent HUD and Virtual Boy launcher
 
 Removed the artificial dark rectangle behind Lakitu and the scoreboard; native
@@ -211,27 +192,16 @@ on output failure, and emits `capture-summary.json` on normal exit. This code
 is absent from builds with `VBRECOMP_DEBUG_TOOLS=OFF`. Captures contain original
 owner-ROM artwork: do not commit or package them. They are not auto-applied.
 
-`tools/capture_live_windows.py EXE ROM PACKAGE OUTPUT --check` drives only its
-own hidden SDL window with native input. Stereo mode checks both eyes on every
-presented frame; --check rejects any unknown frame. Use `--character 1
---opponent 0` for Luigi against Mario and `--step 17` to vary input timing.
-Import its `poses` directory with `color_materials.py --extra-capture OUTPUT
---base-catalog previous-materials.bin`, inspect the authored colors, then rebuild
-and replay. The TCP collector also supports separate `--frame-step` and
-`--input-step` values, so increasing capture density need not change the inputs.
-
 Final verification covered 7,018 eye-frames per route (Mario/Luigi and
 Luigi/Mario): 14,036 total, with zero unknown character frames. See
 `color-recovery-validation.json` and `color-recovery.png`. These are finite
 input routes; the private recorder supports further discoveries during play.
 
+### Display modes
 
-### 0.2.4: experimental red/cyan stereoscopic 3D
-
-The optional Red/Cyan Stereoscopic 3D mod combines both independently rendered
-eye images and stays off by default. Use red over the left eye and cyan over
-the right eye. It can run with the full-color mod and uses CPU presentation at
-the native raster resolution, scaled to the window; the HD GPU path is bypassed.
-
-Stereoscopic 3D is experimental. I have little experience with stereoscopic 3D,
-so please use caution and share feedback about how it works for you.
+The former Mario-specific anaglyph package is replaced by the engine's shared
+Display feature on every title. Its modes are Single eye (default), Stacked,
+Red/cyan anaglyph and Side by side. Use red-left/cyan-right glasses for anaglyph.
+Anaglyph derives monochrome brightness from both eyes at native resolution;
+stock stacked and side-by-side views can use the GPU raster at the selected
+internal scale. Color remains an independent optional presentation callback.

@@ -13,16 +13,12 @@
 
 These screenshots show the optional experimental color mod. See [Mods and color](docs/MODS-AND-COLOR.md) for setup and limitations.
 
-The optional **Red/Cyan Stereoscopic 3D** mod combines the two independently
-rendered Virtual Boy eye images. Use glasses with red over the left eye and
-cyan over the right eye. Enable it in Mods; the selection is saved. It is off
-by default and can be combined with the full-color mod (anaglyph output uses
-monochrome brightness for each eye). Stereo currently uses the native raster
-resolution through CPU presentation, with ordinary window scaling; the
-optional HD GPU path is bypassed for this mode.
-
-Stereoscopic 3D is experimental. I have little experience with stereoscopic 3D,
-so please use caution and share feedback about how it works for you.
+The shared **Display** feature in Mods offers Single eye, Stacked,
+Red/cyan anaglyph and Side by side. Single eye is the default. Use glasses with
+red over the left eye and cyan over the right eye for anaglyph. New profiles
+default to 4x internal resolution; saved choices are kept. Stock single-eye,
+stacked and side-by-side views can use the GPU raster at that scale. Anaglyph
+and the custom full-color callback retain native composition.
 
 ---
 
@@ -45,11 +41,9 @@ Native red gameplay captured from the recomp with color mods disabled.
 
 ### Quick start
 
-The **v0.2.4 Windows release** includes the Virtual Boy launcher, box art,
-the optional full-color mod and experimental Red/Cyan Stereoscopic 3D. Both
-mods are disabled by default; the original ROM is
-never modified. Source builds on Windows, Linux and macOS use the shared
-engine build driver described below.
+The launcher includes box art, the shared Display choices and the optional
+full-color mod. Color is off by default. Your original ROM is never modified.
+Source builds on Windows, Linux and macOS use the shared engine driver below.
 
 1. Download `MarioTennisVirtualBoyRecomp-windows-x64.zip` from [Releases](../../releases).
 2. Extract the entire ZIP, including `assets`, `licenses`, and `SDL2.dll`.
@@ -159,7 +153,7 @@ The engine owns cartridge generation, compiler quality, mod staging and the
 launcher build. The same driver serves Windows, Linux and macOS. Requirements
 are Python 3.11+, CMake, Ninja, a C/C++ compiler and SDL2 development files.
 Windows uses the native MinGW toolchain from PowerShell; see
-[the engine title-build guide](vbrecomp/docs/TITLE_BUILD.md) for platform setup.
+[the engine title-build guide](https://github.com/mstan/vbrecomp/blob/master/docs/TITLE_BUILD.md) for platform setup.
 Initialize the pinned dependencies first:
 
 ```powershell
@@ -201,8 +195,8 @@ HLE build; counted interpreter fallback remains linked in player builds.
 ### Beetle VB oracle (development only)
 
 Independent Beetle reference work is documented in the engine's
-[bring-up guide](vbrecomp/docs/BRINGUP.md) and
-[development parity guide](vbrecomp/docs/PARITY.md). The shared player-build
+[bring-up guide](https://github.com/mstan/vbrecomp/blob/master/docs/BRINGUP.md) and
+[development parity guide](https://github.com/mstan/vbrecomp/blob/master/docs/PARITY.md). The shared player-build
 driver does not link an oracle archive. Published packages contain none of
 Beetle's code.
 
@@ -212,8 +206,10 @@ The engine packager builds the optimized release setting and refuses a quick
 or diagnostic tree, including when asked to skip rebuilding:
 
 ```powershell
-python vbrecomp/tools/package_game.py --game-root . --rom 'C:/Games/marios_tennis.vb' --out dist
+python vbrecomp/tools/package_game.py --game-root . --rom 'C:/Games/marios_tennis.vb' --version VERSION --out dist
 ```
+
+Replace `VERSION` with an unused release version before running the packager.
 
 Packages use committed default-branch sources. Packaging creates a local
 archive; it does not publish a release. See the engine title-build guide for
