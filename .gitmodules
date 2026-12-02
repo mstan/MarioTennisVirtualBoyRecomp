@@ -1,8 +1,8 @@
 [submodule "vbrecomp"]
 	path = vbrecomp
-	url = git@github.com:mstan/vbrecomp.git
+	url = https://github.com/mstan/vbrecomp.git
 	branch = master
 [submodule "recomp-ui"]
 	path = recomp-ui
-	url = https://github.com/mstan/recomp-ui.git
+	url = https://github.com/RetroPortingToolKit/recomp-ui.git
 	branch = master
