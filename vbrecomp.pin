@@ -1,7 +1,0 @@
-# The vbrecomp/ submodule gitlink is the authoritative framework pin.
-# This file mirrors it for people and tooling.
-# Local development uses CMake -DVBRECOMP_ROOT and -DRECOMP_UI_ROOT with
-# separate worktrees. Do not delete submodules or create directory junctions.
-# Publish the dependency commit before rolling its gitlink, then update sha.
-branch = master
-sha = 1cbdb6733c2aa7019f3287a08447c5d8f31bf3f9
